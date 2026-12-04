@@ -107,7 +107,7 @@ class UsbHostPlugin(private val activity: Activity) : Plugin(activity) {
             activity,
             device.deviceId,
             Intent(ACTION_USB_PERMISSION).setPackage(activity.packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         )
 
         try {
@@ -149,7 +149,7 @@ class UsbHostPlugin(private val activity: Activity) : Plugin(activity) {
                         "direction",
                         if (endpoint.direction == UsbConstants.USB_DIR_IN) "IN" else "OUT"
                     )
-                    endpointItem.put("type", endpointTypeName(endpoint.type))
+                    endpointItem.put("endpointType", endpointTypeName(endpoint.type))
                     endpointItem.put("attributes", endpoint.attributes)
                     endpointItem.put("maxPacketSize", endpoint.maxPacketSize)
                     endpointItem.put("interval", endpoint.interval)
