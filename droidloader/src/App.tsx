@@ -1,199 +1,436 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import "./App.css";
+import { AppleID } from "./AppleID";
+import { Device, DeviceInfo } from "./Device";
 import { invoke } from "@tauri-apps/api/core";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  sideloadOperation,
+  installSideStoreOperation,
+  installLiveContainerOperation,
+  Operation,
+  OperationState,
+  OperationUpdate,
+} from "./components/operations";
+import { listen } from "@tauri-apps/api/event";
+import OperationView from "./components/OperationView";
+import { toast } from "sonner";
+import { Modal } from "./components/Modal";
+import { Certificates } from "./pages/Certificates";
+import { AppIds } from "./pages/AppIds";
+import { Settings } from "./pages/Settings";
+import { Pairing } from "./pages/Pairing";
+import { getVersion } from "@tauri-apps/api/app";
+import { checkForUpdates } from "./update";
+import logo from "./iloader.svg";
+import { GlassCard } from "./components/GlassCard";
+import { useTranslation } from "react-i18next";
+import { usePlatform } from "./PlatformContext";
 
-type RuntimeInfo = {
-  platform: string;
-  version: string;
-  usbHostAvailable: boolean;
-};
+function App() {
+  const { t } = useTranslation();
 
-type UsbDevice = {
-  deviceName: string;
-  vendorId: number;
-  productId: number;
-  deviceClass: number;
-  deviceSubclass: number;
-  deviceProtocol: number;
-  manufacturerName: string | null;
-  productName: string | null;
-};
+  const [operationState, setOperationState] = useState<OperationState | null>(
+    null,
+  );
+  const [loggedInAs, setLoggedInAs] = useState<string | null>(null);
+  const [selectedDevice, setSelectedDevice] = useState<DeviceInfo | null>(null);
+  const [openModal, setOpenModal] = useState<
+    null | "certificates" | "appids" | "pairing"
+  >(null);
+  const [version, setVersion] = useState<string>("");
 
-type UsbEndpoint = {
-  address: number;
-  direction: "IN" | "OUT";
-  endpointType: string;
-  attributes: number;
-  maxPacketSize: number;
-  interval: number;
-};
+  const refreshDevicesRef = useRef<(() => void) | null>(null);
 
-type UsbInterface = {
-  id: number;
-  alternateSetting: number;
-  interfaceClass: number;
-  interfaceSubclass: number;
-  interfaceProtocol: number;
-  endpoints: UsbEndpoint[];
-};
+  const [noKeyringAvailable, setNoKeyringAvailable] = useState<boolean>(false);
+  const { platform } = usePlatform();
 
-type UsbDeviceInspection = {
-  deviceName: string;
-  permissionGranted: boolean;
-  connectionOpened: boolean;
-  interfaceCount: number;
-  interfaces: UsbInterface[];
-};
-
-export default function App() {
-  const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
-  const [devices, setDevices] = useState<UsbDevice[]>([]);
-  const [inspections, setInspections] = useState<Record<string, UsbDeviceInspection>>({});
-  const [inspecting, setInspecting] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-
-  async function refreshDevices() {
-    setIsRefreshing(true);
-    setError(null);
+  const checkKeyring = useCallback(async () => {
     try {
-      const connected = await invoke<UsbDevice[]>("list_usb_devices");
-      setDevices(connected);
-      setInspections({});
-    } catch (reason) {
-      setError(String(reason));
-    } finally {
-      setIsRefreshing(false);
+      let available = await invoke<boolean>("keyring_available");
+      setNoKeyringAvailable(!available);
+    } catch (e) {
+      console.error("Unable to check keyring availability:", e);
+      setNoKeyringAvailable(true);
     }
-  }
-
-  async function inspectDevice(device: UsbDevice) {
-    setInspecting(device.deviceName);
-    setError(null);
-    try {
-      const result = await invoke<UsbDeviceInspection>("inspect_usb_device", {
-        deviceName: device.deviceName,
-      });
-      setInspections((current) => ({ ...current, [device.deviceName]: result }));
-    } catch (reason) {
-      setError(String(reason));
-    } finally {
-      setInspecting(null);
-    }
-  }
-
-  useEffect(() => {
-    invoke<RuntimeInfo>("get_runtime_info")
-      .then(setRuntime)
-      .catch((reason) => setError(String(reason)));
-    void refreshDevices();
   }, []);
 
+  useEffect(() => {
+    checkKeyring();
+  }, [checkKeyring]);
+
+  useEffect(() => {
+    const fetchVersion = async () => {
+      const version = await getVersion();
+      setVersion(version);
+    };
+    fetchVersion();
+  }, []);
+
+  useEffect(() => {
+    checkForUpdates();
+  }, []);
+
+  const shortcutLabel = useCallback(
+    (mac: string, windows: string, linux?: string) => {
+      if (platform === "mac") return mac;
+      if (platform === "linux") return linux ?? windows;
+      return windows;
+    },
+    [platform],
+  );
+
+  const startOperation = useCallback(
+    async (
+      operation: Operation,
+      params: { [key: string]: any },
+    ): Promise<void> => {
+      setOperationState({
+        current: operation,
+        started: [],
+        failed: [],
+        completed: [],
+      });
+      return new Promise<void>(async (resolve, reject) => {
+        const unlistenFn = await listen<OperationUpdate>(
+          "operation_" + operation.id,
+          (event) => {
+            setOperationState((old) => {
+              if (old == null) return null;
+              if (event.payload.updateType === "started") {
+                return {
+                  ...old,
+                  started: [...old.started, event.payload.stepId],
+                };
+              } else if (event.payload.updateType === "finished") {
+                return {
+                  ...old,
+                  completed: [...old.completed, event.payload.stepId],
+                };
+              } else if (event.payload.updateType === "failed") {
+                return {
+                  ...old,
+                  failed: [
+                    ...old.failed,
+                    {
+                      stepId: event.payload.stepId,
+                      extraDetails: event.payload.extraDetails,
+                    },
+                  ],
+                };
+              }
+              return old;
+            });
+          },
+        );
+        try {
+          await invoke(operation.id + "_operation", params);
+          unlistenFn();
+          resolve();
+        } catch (e) {
+          unlistenFn();
+          reject(e);
+        }
+      });
+    },
+    [setOperationState],
+  );
+
+  const ensuredLoggedIn = useCallback((): boolean => {
+    if (loggedInAs) return true;
+    toast.error(t("app.must_be_logged_in"));
+    return false;
+  }, [loggedInAs, t]);
+
+  const ensureSelectedDevice = useCallback((): boolean => {
+    if (selectedDevice) return true;
+    toast.error(t("app.must_select_device"));
+    return false;
+  }, [selectedDevice, t]);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.key === undefined) return;
+      const key = event.key.toLowerCase();
+      const primaryPressed = platform === "mac" ? event.metaKey : event.ctrlKey;
+      if (!primaryPressed) return;
+
+      if (!event.shiftKey && key === "p") {
+        event.preventDefault();
+        if (!ensureSelectedDevice()) return;
+        setOpenModal("pairing");
+      } else if (event.shiftKey && key === "c") {
+        event.preventDefault();
+        if (!ensuredLoggedIn()) return;
+        setOpenModal("certificates");
+      } else if (event.shiftKey && key === "a") {
+        event.preventDefault();
+        if (!ensuredLoggedIn()) return;
+        setOpenModal("appids");
+      } else if (!event.shiftKey && key === "r") {
+        event.preventDefault();
+        refreshDevicesRef.current?.();
+      }
+    };
+
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [platform, ensureSelectedDevice, ensuredLoggedIn]);
+
   return (
-    <main className="shell">
-      <header className="topbar">
-        <div className="brand-mark">D</div>
-        <div>
-          <p className="eyebrow">ANDROID → iPHONE</p>
-          <h1>DroidLoader</h1>
-        </div>
-        <span className="version">0.3.0-dev</span>
-      </header>
-
-      <section className="hero">
-        <p className="eyebrow">DEVICE CONNECTION</p>
-        <h2>Connect your iPhone</h2>
-        <p className="muted">
-          DroidLoader can detect USB devices, request access, and inspect the
-          descriptors exposed by Android's USB Host API.
-        </p>
-        <div className="connection-card">
-          <div className="status-dot" />
-          <div>
-            <strong>{runtime ? "DroidLoader is running" : "Starting DroidLoader…"}</strong>
-            <p>{runtime ? "Platform: " + runtime.platform : "Checking app runtime"}</p>
+    <main className="workspace">
+      <header className="workspace-header">
+        <div className="header-left">
+          <div className="title-block">
+            <img src={logo} alt={t("app.logo_alt")} className="logo" />
+            <div>
+              <h1 className="title">iloader</h1>
+              <p className="subtitle">{t("subtitle")}</p>
+            </div>
           </div>
+          <span className="version-pill">
+            {t("version")} {version}
+          </span>
         </div>
-      </section>
-
-      <section className="device-panel">
-        <div className="section-heading">
-          <h3>Connected USB devices</h3>
-          <button className="refresh-button" onClick={() => void refreshDevices()} disabled={isRefreshing}>
-            {isRefreshing ? "Scanning…" : "Refresh"}
+        <div className="header-actions">
+          <button
+            className="toolbar-button"
+            onClick={async () => {
+              try {
+                await openUrl("https://github.com/sponsors/nab138");
+              } catch (error) {
+                console.error("Failed to open GitHub link", error);
+                toast.error(t("app.open_github_failed"));
+              }
+            }}
+          >
+            ❤️ {t("app.donate")}
+          </button>
+          <button
+            className="toolbar-button"
+            onClick={async () => {
+              try {
+                await openUrl("https://github.com/nab138/iloader");
+              } catch (error) {
+                console.error("Failed to open GitHub link", error);
+                toast.error(t("app.open_github_failed"));
+              }
+            }}
+          >
+            {t("app.github")}
           </button>
         </div>
-
-        {devices.length === 0 ? (
-          <div className="empty-state">
-            <div className="phone-icon">▯</div>
-            <strong>No USB devices found</strong>
-            <p>Connect a USB device and tap Refresh.</p>
-          </div>
-        ) : (
-          <div className="usb-device-list">
-            {devices.map((device) => {
-              const inspection = inspections[device.deviceName];
-              return (
-                <article className="usb-device" key={device.deviceName}>
-                  <div className="usb-device-heading">
-                    <strong>{device.productName || device.manufacturerName || "USB device"}</strong>
-                    <span>{device.deviceName}</span>
-                  </div>
-                  <p>
-                    VID {device.vendorId.toString(16).padStart(4, "0").toUpperCase()}
-                    {" · "}
-                    PID {device.productId.toString(16).padStart(4, "0").toUpperCase()}
-                  </p>
-                  <p className="usb-device-meta">
-                    Class {device.deviceClass} · Subclass {device.deviceSubclass} · Protocol {device.deviceProtocol}
-                  </p>
-                  <button
-                    className="refresh-button"
-                    onClick={() => void inspectDevice(device)}
-                    disabled={inspecting !== null}
-                  >
-                    {inspecting === device.deviceName ? "Waiting for USB permission…" : "Request access & inspect"}
-                  </button>
-
-                  {inspection && (
-                    <div className="inspection-result">
-                      <p><strong>USB permission:</strong> {inspection.permissionGranted ? "Granted" : "Not granted"}</p>
-                      <p><strong>Connection opened:</strong> {inspection.connectionOpened ? "Yes" : "No"}</p>
-                      <p><strong>Interfaces:</strong> {inspection.interfaceCount}</p>
-                      {inspection.interfaces.map((usbInterface) => (
-                        <div className="usb-interface" key={usbInterface.id + ":" + usbInterface.alternateSetting}>
-                          <p>
-                            <strong>Interface {usbInterface.id}</strong>
-                            {" · "}Class {usbInterface.interfaceClass}
-                            {" · "}Subclass {usbInterface.interfaceSubclass}
-                            {" · "}Protocol {usbInterface.interfaceProtocol}
-                          </p>
-                          <p className="usb-device-meta">Alternate setting {usbInterface.alternateSetting}</p>
-                          {usbInterface.endpoints.map((endpoint, index) => (
-                            <p className="usb-device-meta" key={index}>
-                              Endpoint 0x{(endpoint.address & 0xff).toString(16).padStart(2, "0").toUpperCase()}
-                              {" · "}{endpoint.direction}
-                              {" · "}{endpoint.endpointType}
-                              {" · "}Max packet {endpoint.maxPacketSize}
-                            </p>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        )}
-
-        {error && <p className="error">USB error: {error}</p>}
-      </section>
-
-      <footer>
-        <span>DroidLoader · Experimental</span>
-        <span>{runtime?.version ?? "Loading…"}</span>
-      </footer>
+      </header>
+      <div className="workspace-body">
+        <aside className="workspace-sidebar">
+          <section className="workspace-section">
+            <div className="section-header">
+              <p className="section-label">{t("app.section_account")}</p>
+              {/* here to ensure spacing and stuff is correct */}
+              <span className="section-hint placeholder" aria-hidden="true">
+                Placeholder
+              </span>
+            </div>
+            <GlassCard className="panel">
+              <AppleID
+                loggedInAs={loggedInAs}
+                setLoggedInAs={setLoggedInAs}
+                noKeyringAvailable={noKeyringAvailable}
+              />
+            </GlassCard>
+          </section>
+          <section className="workspace-section">
+            <p className="section-label">{t("app.section_management")}</p>
+            <div className="workspace-list">
+              <button
+                className="workspace-list-item"
+                onClick={() => {
+                  if (!ensureSelectedDevice()) return;
+                  setOpenModal("pairing");
+                }}
+              >
+                {t("app.manage_pairing_file")}{" "}
+                <span aria-hidden="true">{shortcutLabel("⌘P", "Ctrl+P")}</span>
+              </button>
+              <button
+                className="workspace-list-item"
+                onClick={() => {
+                  refreshDevicesRef.current?.();
+                }}
+              >
+                {t("app.refresh_devices")}{" "}
+                <span aria-hidden="true">{shortcutLabel("⌘R", "Ctrl+R")}</span>
+              </button>
+              <button
+                className="workspace-list-item"
+                onClick={() => {
+                  if (!ensuredLoggedIn()) return;
+                  setOpenModal("certificates");
+                }}
+              >
+                {t("app.certificates")}{" "}
+                <span aria-hidden="true">
+                  {shortcutLabel("⌘⇧C", "Ctrl+Shift+C")}
+                </span>
+              </button>
+              <button
+                className="workspace-list-item"
+                onClick={() => {
+                  if (!ensuredLoggedIn()) return;
+                  setOpenModal("appids");
+                }}
+              >
+                {t("app.app_ids")}{" "}
+                <span aria-hidden="true">
+                  {shortcutLabel("⌘⇧A", "Ctrl+Shift+A")}
+                </span>
+              </button>
+            </div>
+          </section>
+        </aside>
+        <section className="workspace-content">
+          <section className="workspace-section">
+            <div className="section-header">
+              <p className="section-label">{t("app.devices")}</p>
+              <span className="section-hint">
+                {selectedDevice
+                  ? t("app.active_device", {
+                      name: `${selectedDevice.name} (${selectedDevice.version})`,
+                    })
+                  : t("app.select_device")}
+              </span>
+            </div>
+            <GlassCard className="panel">
+              <Device
+                selectedDevice={selectedDevice}
+                setSelectedDevice={setSelectedDevice}
+                registerRefresh={(fn) => {
+                  refreshDevicesRef.current = fn ?? null;
+                }}
+              />
+            </GlassCard>
+          </section>
+          <section className="workspace-section">
+            <div className="section-header">
+              <p className="section-label">{t("app.installers")}</p>
+              <span className="section-hint">{t("app.choose_build")}</span>
+            </div>
+            <GlassCard className="panel">
+              <div className="action-row single-row">
+                <button
+                  onClick={() => {
+                    if (!ensuredLoggedIn() || !ensureSelectedDevice()) return;
+                    startOperation(installSideStoreOperation, {
+                      nightly: false,
+                      liveContainer: false,
+                    }).catch((e) => {
+                      console.log(e.type);
+                      console.error(e.message);
+                    });
+                  }}
+                >
+                  {t("app.sidestore_stable")}
+                </button>
+                <button
+                  onClick={() => {
+                    if (!ensuredLoggedIn() || !ensureSelectedDevice()) return;
+                    startOperation(installSideStoreOperation, {
+                      nightly: true,
+                      liveContainer: false,
+                    }).catch((e) => {
+                      console.log(e.type);
+                      console.error(e.message);
+                    });
+                  }}
+                >
+                  {t("app.sidestore_nightly")}
+                </button>
+                <button
+                  onClick={() => {
+                    if (!ensuredLoggedIn() || !ensureSelectedDevice()) return;
+                    startOperation(installLiveContainerOperation, {
+                      nightly: false,
+                      liveContainer: true,
+                    }).catch((e) => {
+                      console.log(e.type);
+                      console.error(e.message);
+                    });
+                  }}
+                >
+                  {t("app.livecontainer_sidestore_stable")}
+                </button>
+                <button
+                  onClick={() => {
+                    if (!ensuredLoggedIn() || !ensureSelectedDevice()) return;
+                    startOperation(installLiveContainerOperation, {
+                      nightly: true,
+                      liveContainer: true,
+                    }).catch((e) => {
+                      console.log(e.type);
+                      console.error(e.message);
+                    });
+                  }}
+                >
+                  {t("app.livecontainer_sidestore_nightly")}
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!ensuredLoggedIn() || !ensureSelectedDevice()) return;
+                    let path = await openFileDialog({
+                      multiple: false,
+                      filters: [
+                        { name: t("app.ipa_files"), extensions: ["ipa"] },
+                      ],
+                    });
+                    if (!path) return;
+                    startOperation(sideloadOperation, {
+                      appPath: path as string,
+                    }).catch((e) => {
+                      console.log(e.type);
+                      console.error(e.message);
+                    });
+                  }}
+                >
+                  {t("app.import_ipa")}
+                </button>
+              </div>
+            </GlassCard>
+          </section>
+          <section className="workspace-section">
+            <p className="section-label">{t("app.settings")}</p>
+            <GlassCard className="panel settings-panel">
+              <Settings
+                ensureSelectedDevice={ensureSelectedDevice}
+                setSelectedDevice={setSelectedDevice}
+                platform={platform}
+                shortcutLabel={shortcutLabel}
+                checkKeyring={checkKeyring}
+              />
+            </GlassCard>
+          </section>
+          {operationState && (
+            <OperationView
+              operationState={operationState}
+              closeMenu={() => setOperationState(null)}
+            />
+          )}
+        </section>
+      </div>
+      <Modal
+        isOpen={openModal === "certificates"}
+        close={() => setOpenModal(null)}
+      >
+        <Certificates />
+      </Modal>
+      <Modal isOpen={openModal === "appids"} close={() => setOpenModal(null)}>
+        <AppIds />
+      </Modal>
+      <Modal isOpen={openModal === "pairing"} close={() => setOpenModal(null)}>
+        <Pairing />
+      </Modal>
     </main>
   );
 }
+
+export default App;
