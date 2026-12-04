@@ -120,8 +120,11 @@ export const getErrorSuggestions = (
   platform: "mac" | "windows" | "linux",
   anisetteServer: string,
 ): string[] => {
+  // Runtime errors from platform-specific backends may contain an
+  // unknown or missing error type. Keep the error UI alive in that case.
+  const suggestionKeys = errorSuggestionKeys[type] ?? [];
   return dedupeSuggestions(
-    errorSuggestionKeys[type].flatMap((key) =>
+    suggestionKeys.flatMap((key) =>
       getSuggestionBlock(t, key, platform, anisetteServer),
     ),
   );
