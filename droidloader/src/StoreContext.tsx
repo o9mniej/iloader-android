@@ -28,46 +28,56 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
   const [storeInitialized, setStoreInitialized] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const initializeStore = async () => {
-      const storeInstance = await load("preferences.json");
-      setStore(storeInstance);
-
-      const keys = await storeInstance.keys();
-      const values: { [key: string]: any } = {};
-      for (const key of keys) {
-        values[key] = await storeInstance.get(key);
+      try {
+        const storeInstance = await load("preferences.json");
+        const keys = await storeInstance.keys();
+        const values: { [key: string]: any } = {};
+        for (const key of keys) {
+          values[key] = await storeInstance.get(key);
+        }
+        if (!active) return;
+        setStore(storeInstance);
+        setStoreValues(values);
+      } catch (error) {
+        // Storage is optional for first launch. Never keep the entire app
+        // hidden because a platform store backend is unavailable.
+        console.error("Unable to initialize preferences store:", error);
+      } finally {
+        if (active) setStoreInitialized(true);
       }
-      setStoreValues(values);
-      setStoreInitialized(true);
     };
 
     initializeStore();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const setStoreValue = useCallback(
     async (key: string, value: any) => {
-      if (!store) return;
-
-      setStoreValues((prevValues) => {
-        const newValues = { ...prevValues, [key]: value };
-        return newValues;
-      });
-
-      await store.set(key, value);
-      await store.save();
+      setStoreValues((prevValues) => ({ ...prevValues, [key]: value }));
+      if (!store) {
+        console.warn("Preferences store unavailable; value is session-only:", key);
+        return;
+      }
+      try {
+        await store.set(key, value);
+        await store.save();
+      } catch (error) {
+        console.error("Unable to persist preference:", key, error);
+      }
     },
     [store]
   );
 
   const contextValue = useMemo(
     () => ({ storeValues, setStoreValue, store, storeInitialized }),
-    [storeValues, setStoreValue, store]
+    [storeValues, setStoreValue, store, storeInitialized]
   );
 
-  if (!store || !storeInitialized) {
-    return null;
-  }
-
+  // Render the app immediately. Preferences hydrate when the store is ready.
   return (
     <StoreContext.Provider value={contextValue}>
       {children}
@@ -87,7 +97,7 @@ export const useStore = <T,>(
     if (storeValues[key] !== undefined && storeValues[key] !== value) {
       setValue(storeValues[key]);
     }
-  }, [storeValues, key]);
+  }, [storeValues, key, value]);
 
   const setStoredValue = useCallback(
     (newValue: T | ((oldValue: T) => T)) => {
@@ -96,7 +106,7 @@ export const useStore = <T,>(
           ? (newValue as (oldValue: T) => T)(value)
           : newValue;
       setValue(valueToStore);
-      setStoreValue(key, valueToStore);
+      void setStoreValue(key, valueToStore);
     },
     [key, setStoreValue, value]
   );
