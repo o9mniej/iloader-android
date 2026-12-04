@@ -86,13 +86,17 @@ pub async fn login_new(
     let tfa_callback = move |_params: TwoFactorCallbackParams| {
         let window = tfa_window.clone();
         async move {
-            window.emit("2fa-required", ()).context("Failed to emit 2FA request")?;
+            // Register first: the frontend can respond as soon as the modal opens.
             let (tx, rx) = std::sync::mpsc::channel::<String>();
             let listener = window.listen("2fa-recieved", move |event| {
                 let raw = event.payload().to_string();
                 let code = raw.trim_matches('"').to_string();
                 let _ = tx.send(code);
             });
+            if let Err(error) = window.emit("2fa-required", ()) {
+                window.unlisten(listener);
+                return Err(error).context("Failed to emit 2FA request");
+            }
             let result = rx.recv_timeout(Duration::from_secs(180));
             window.unlisten(listener);
             let code = result.context("Timed out waiting for Apple two-factor code")?;
@@ -107,7 +111,7 @@ pub async fn login_new(
     };
 
     let storage = sideloading_storage(&app)?;
-    let mut account = AppleAccount::builder(&email)
+    let login_future = AppleAccount::builder(&email)
         .anisette_provider(
             RemoteV3AnisetteProvider::default_provider()
                 .map_err(|e| format!("Failed to initialize Anisette provider: {e}"))?
@@ -119,8 +123,11 @@ pub async fn login_new(
                 }))
                 .set_url(&anisette_url),
         )
-        .login(&password, Box::new(tfa_callback))
+        .login(&password, Box::new(tfa_callback));
+
+    let mut account = tokio::time::timeout(Duration::from_secs(90), login_future)
         .await
+        .map_err(|_| "Apple login timed out after 90 seconds while waiting for Anisette or Apple authentication. Check the Anisette server connection and try again.".to_string())?
         .map_err(|e| format!("Apple authentication failed: {e}"))?;
 
     let dev_session = DeveloperSession::from_account(&mut account)
