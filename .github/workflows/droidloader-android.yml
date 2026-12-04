@@ -1,56 +1,75 @@
 name: Build DroidLoader APK
+
 on:
   push:
-    branches: ["droidloader/**"]
-    paths: ["droidloader/**", ".github/workflows/droidloader-android.yml"]
+    branches:
+      - "droidloader/**"
+    paths:
+      - "droidloader/**"
+      - ".github/workflows/droidloader-android.yml"
   pull_request:
-    paths: ["droidloader/**", ".github/workflows/droidloader-android.yml"]
+    paths:
+      - "droidloader/**"
+      - ".github/workflows/droidloader-android.yml"
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build-android:
-    name: Build Android APK
+    name: Build Android APK (ARM64)
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+
       - name: Install Android SDK and NDK
+        shell: bash
         run: |
           yes | sdkmanager --licenses >/dev/null
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+
       - name: Install frontend dependencies
         working-directory: droidloader
         run: bun install
+
+      - name: Check frontend
+        working-directory: droidloader
+        run: bun run build
+
       - name: Initialize Android project
         working-directory: droidloader
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
         run: bunx tauri android init --ci
-      - name: Build APK
+
+      - name: Build debug APK
         working-directory: droidloader
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-        run: bunx tauri android build --apk --target aarch64
+        run: bunx tauri android build --debug --apk --target aarch64
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: droidloader-android-arm64
+          name: droidloader-android-arm64-debug
           path: droidloader/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 14
