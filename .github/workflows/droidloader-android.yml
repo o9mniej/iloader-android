@@ -1,4 +1,5 @@
 name: Build DroidLoader APK
+# Workflow runner entrypoint; DroidLoader source is checked out from its development branch.
 
 on:
   push:
