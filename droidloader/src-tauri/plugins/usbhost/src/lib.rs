@@ -12,7 +12,7 @@ mod error;
 mod models;
 
 pub use error::{Error, Result};
-pub use models::UsbDevice;
+pub use models::{UsbDevice, UsbDeviceInspection};
 
 #[cfg(desktop)]
 pub use desktop::UsbHost;
