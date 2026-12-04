@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 use tauri::{AppHandle, Runtime};
 
-use crate::{Result, UsbDevice};
+use crate::{Error, Result, UsbDevice, UsbDeviceInspection};
 
 pub struct UsbHost<R: Runtime>(PhantomData<R>);
 
@@ -15,5 +15,11 @@ pub fn init<R: Runtime>(
 impl<R: Runtime> UsbHost<R> {
     pub fn list_devices(&self) -> Result<Vec<UsbDevice>> {
         Ok(Vec::new())
+    }
+
+    pub fn inspect_device(&self, _device_name: String) -> Result<UsbDeviceInspection> {
+        Err(Error::Unsupported(
+            "USB device inspection is currently implemented on Android only".into(),
+        ))
     }
 }
