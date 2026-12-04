@@ -63,6 +63,25 @@ jobs:
         working-directory: droidloader
         run: bunx tauri android init --ci
 
+      - name: Normalize Tauri icon to RGBA
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import struct, zlib
+          from pathlib import Path
+          width = height = 64
+          raw = b"".join(b"\x00" + bytes((35, 105, 190, 255)) * width for _ in range(height))
+          def chunk(kind, data):
+              return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+          png = (b"\x89PNG\r\n\x1a\n"
+                 + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 6, 0, 0, 0))
+                 + chunk(b"IDAT", zlib.compress(raw))
+                 + chunk(b"IEND", b""))
+          target = Path("droidloader/src-tauri/icons/icon.png")
+          target.parent.mkdir(parents=True, exist_ok=True)
+          target.write_bytes(png)
+          PY
+
       - name: Build debug APK
         working-directory: droidloader
         run: bunx tauri android build --debug --apk --target aarch64
