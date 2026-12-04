@@ -3,7 +3,10 @@ use tauri::{
     AppHandle, Runtime,
 };
 
-use crate::{models::UsbDevicesResponse, Result, UsbDevice};
+use crate::{
+    models::{UsbDeviceInspection, UsbDevicesResponse, InspectDeviceRequest},
+    Result, UsbDevice,
+};
 
 pub struct UsbHost<R: Runtime>(PluginHandle<R>);
 
@@ -25,5 +28,14 @@ impl<R: Runtime> UsbHost<R> {
         let response: UsbDevicesResponse =
             self.0.run_mobile_plugin("listDevices", ())?;
         Ok(response.devices)
+    }
+
+    pub fn inspect_device(&self, device_name: String) -> Result<UsbDeviceInspection> {
+        self.0
+            .run_mobile_plugin(
+                "inspectDevice",
+                InspectDeviceRequest { device_name },
+            )
+            .map_err(Into::into)
     }
 }
