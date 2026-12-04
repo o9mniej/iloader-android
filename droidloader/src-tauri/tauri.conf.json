@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "DroidLoader",
+  "version": "0.1.0",
+  "identifier": "dev.o9mniej.droidloader",
+  "build": {
+    "beforeDevCommand": "bun run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "bun run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "title": "DroidLoader", "width": 420, "height": 780, "minWidth": 320, "minHeight": 560 }],
+    "security": { "csp": null }
+  },
+  "bundle": { "active": true, "targets": ["apk"] }
+}
