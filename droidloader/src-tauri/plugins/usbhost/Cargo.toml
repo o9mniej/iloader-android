@@ -12,4 +12,4 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 
 [build-dependencies]
-tauri-plugin = { version = "2" }
+tauri-plugin = { version = "2", features = ["build"] }
