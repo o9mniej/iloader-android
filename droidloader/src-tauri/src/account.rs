@@ -12,7 +12,8 @@ use isideload::{
 };
 use std::{sync::Mutex, time::Duration};
 use rootcause::prelude::*;
-use tauri::{AppHandle, Emitter, Listener, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Listener, State, WebviewWindow};
+use tauri_plugin_store::StoreExt;
 
 use crate::sideloading_storage;
 
@@ -126,13 +127,14 @@ pub async fn login_new(
         .await
         .map_err(|e| format!("Apple login succeeded, but developer session creation failed: {e}"))?;
 
+    let max_certs_callback: MaxCertsCallbackBox =
+        Box::new(|_certs| Box::pin(async { Ok(None) }));
+
     let sideloader = SideloaderBuilder::new(dev_session, email)
         .machine_name("droidloader".into())
         .storage(sideloading_storage(&app)?)
         .extensions_behavior(ExtensionsBehaviorSelection::Fixed(ExtensionsBehavior::ReuseMain))
-        .max_certs_behavior(MaxCertsBehavior::Prompt(Box::new(|_certs| {
-            Box::pin(async { Ok(None) })
-        })))
+        .max_certs_behavior(MaxCertsBehavior::Prompt(max_certs_callback))
         .build();
 
     *state.0.lock().map_err(|_| "Account state lock poisoned".to_string())? = Some(sideloader);
