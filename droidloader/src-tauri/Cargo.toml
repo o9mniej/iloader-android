@@ -4,11 +4,15 @@ version = "0.1.0"
 description = "Android host app for connecting to iPhone devices"
 authors = ["o9mniej"]
 edition = "2021"
+
 [lib]
 name = "droidloader_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
 [dependencies]
 tauri = { version = "2" }
 serde = { version = "1", features = ["derive"] }
+tauri-plugin-usbhost = { path = "plugins/usbhost" }
