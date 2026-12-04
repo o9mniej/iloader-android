@@ -72,18 +72,29 @@ jobs:
         run: |
           mkdir -p droidloader/src-tauri/icons
           python3 - <<'PY'
-          import struct, zlib
+          import struct
+          import zlib
           from pathlib import Path
-          def chunk(kind, data):
-              body = kind + data
-              return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xffffffff)
-          # Valid 1x1 RGBA PNG (opaque dark pixel).
-          raw = b"\\x00\\x20\\x24\\x30\\xff"
-          png = (b"\\x89PNG\\r\\n\\x1a\\n" +
-                 chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)) +
-                 chunk(b"IDAT", zlib.compress(raw)) +
-                 chunk(b"IEND", b""))
-          Path("droidloader/src-tauri/icons/icon.png").write_bytes(png)
+
+          def chunk(kind: bytes, data: bytes) -> bytes:
+              payload = kind + data
+              return struct.pack(">I", len(data)) + payload + struct.pack(">I", zlib.crc32(payload) & 0xffffffff)
+
+          # A valid 1x1, 8-bit RGBA PNG. Build bytes from integer/hex values
+          # so YAML/shell escaping cannot corrupt the PNG signature.
+          signature = bytes.fromhex("89504e470d0a1a0a")
+          ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)
+          scanline = bytes([0, 32, 36, 48, 255])
+          png = signature + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(scanline)) + chunk(b"IEND", b"")
+
+          output = Path("droidloader/src-tauri/icons/icon.png")
+          output.write_bytes(png)
+
+          # Fail early with a clear message if the generated file is malformed.
+          data = output.read_bytes()
+          assert data[:8] == signature, "PNG signature check failed"
+          assert data[24] == 8 and data[25] == 6, "PNG is not 8-bit RGBA"
+          print(f"Generated and verified {output} ({len(data)} bytes, RGBA)")
           PY
 
       - name: Initialize Android project
