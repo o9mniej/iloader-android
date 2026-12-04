@@ -11,6 +11,7 @@ use isideload::{
     util::callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox},
 };
 use std::{sync::Mutex, time::Duration};
+use rootcause::prelude::*;
 use tauri::{AppHandle, Emitter, Listener, Manager, State, WebviewWindow};
 
 use crate::sideloading_storage;
@@ -84,7 +85,7 @@ pub async fn login_new(
     let tfa_callback = move |_params: TwoFactorCallbackParams| {
         let window = tfa_window.clone();
         async move {
-            window.emit("2fa-required", ()).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            window.emit("2fa-required", ()).context("Failed to emit 2FA request")?;
             let (tx, rx) = std::sync::mpsc::channel::<String>();
             let listener = window.listen("2fa-recieved", move |event| {
                 let raw = event.payload().to_string();
@@ -93,7 +94,7 @@ pub async fn login_new(
             });
             let result = rx.recv_timeout(Duration::from_secs(180));
             window.unlisten(listener);
-            let code = result.map_err(|e| anyhow::anyhow!("Timed out waiting for Apple two-factor code: {e}"))?;
+            let code = result.context("Timed out waiting for Apple two-factor code")?;
             Ok(TwoFactorCallbackResponse::SubmitCode(code))
         }.boxed()
     };
