@@ -45,6 +45,9 @@ export const ErrorProvider: React.FC<{ children: React.ReactNode }> = ({
     [anisetteServer, t, platform],
   );
 
+  const errorMessage =
+    typeof error?.message === "string" ? error.message : "";
+
   useEffect(() => {
     if (!error) {
       setSimpleError(null);
@@ -53,8 +56,9 @@ export const ErrorProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     setSuggestions(getSuggestions(error.type));
     // a little bit gross but it gets the job done.
-    let lines =
-      error?.message.split("\n").filter((line) => line.includes("●")) ?? [];
+    const lines = errorMessage
+      .split("\n")
+      .filter((line) => line.includes("●"));
     if (lines.length > 0) {
       setSimpleError(lines[lines.length - 1].replace(/●\s*/, "").trim());
     }
@@ -88,8 +92,7 @@ export const ErrorProvider: React.FC<{ children: React.ReactNode }> = ({
               onClick={() => {
                 navigator.clipboard.writeText(
                   "```\n" +
-                    (error?.message.replace(/^\n+/, "") ??
-                      t("common.no_error")) +
+                    (errorMessage.replace(/^\n+/, "") || t("common.no_error")) +
                     "\n```",
                 );
                 toast.success(t("common.copied_success"));
@@ -111,14 +114,14 @@ export const ErrorProvider: React.FC<{ children: React.ReactNode }> = ({
           )}
           {simpleError && !moreDetailsOpen && (
             <pre className="error-inner error-details-measure">
-              {error?.message.replace(/^\n+/, "")}
+              {errorMessage.replace(/^\n+/, "")}
             </pre>
           )}
           {(moreDetailsOpen || !simpleError) && (
             <pre
               className={`error-inner${simpleError ? " error-details" : ""}`}
             >
-              {error?.message.replace(/^\n+/, "")}
+              {errorMessage.replace(/^\n+/, "")}
             </pre>
           )}
           <div className="suggestions">
