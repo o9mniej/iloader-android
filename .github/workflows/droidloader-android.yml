@@ -72,11 +72,18 @@ jobs:
         run: |
           mkdir -p droidloader/src-tauri/icons
           python3 - <<'PY'
-          import base64
+          import struct, zlib
           from pathlib import Path
-          # Minimal valid 1x1 PNG; replace with branded artwork later.
-          png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII="
-          Path("droidloader/src-tauri/icons/icon.png").write_bytes(base64.b64decode(png))
+          def chunk(kind, data):
+              body = kind + data
+              return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xffffffff)
+          # Valid 1x1 RGBA PNG (opaque dark pixel).
+          raw = b"\\x00\\x20\\x24\\x30\\xff"
+          png = (b"\\x89PNG\\r\\n\\x1a\\n" +
+                 chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)) +
+                 chunk(b"IDAT", zlib.compress(raw)) +
+                 chunk(b"IEND", b""))
+          Path("droidloader/src-tauri/icons/icon.png").write_bytes(png)
           PY
 
       - name: Initialize Android project
