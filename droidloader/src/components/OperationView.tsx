@@ -93,10 +93,13 @@ export default ({
             let notStarted = !failed && !completed && !started;
 
             // a little bit gross but it gets the job done.
-            let lines =
-              failed?.extraDetails.message
-                ?.split("\n")
-                .filter((line) => line.includes("●")) ?? [];
+            const failureMessage =
+              typeof failed?.extraDetails?.message === "string"
+                ? failed.extraDetails.message
+                : "";
+            let lines = failureMessage
+              .split("\n")
+              .filter((line) => line.includes("●"));
             let errorShort =
               lines[lines.length - 1]?.replace(/●\s*/, "").trim() ?? "";
 
@@ -124,7 +127,7 @@ export default ({
                     <>
                       <pre className="operation-extra-details">
                         {!errorShort
-                          ? failed.extraDetails.message.replace(/^\n+/, "")
+                          ? failureMessage.replace(/^\n+/, "")
                           : errorShort}
                       </pre>
                       {errorShort !== "" &&
@@ -144,10 +147,7 @@ export default ({
                             </p>
                             {moreDetailsOpen && (
                               <pre className="operation-extra-details">
-                                {failed.extraDetails.message.replace(
-                                  /^\n+/,
-                                  "",
-                                )}
+                                {failureMessage.replace(/^\n+/, "")}
                               </pre>
                             )}
                           </>
@@ -227,10 +227,9 @@ export default ({
             onClick={() => {
               navigator.clipboard.writeText(
                 "```\n" +
-                  (operationState.failed[0]?.extraDetails?.message.replace(
-                    /^\n+/,
-                    "",
-                  ) ?? t("common.no_error")) +
+                  (typeof operationState.failed[0]?.extraDetails?.message === "string"
+                    ? operationState.failed[0].extraDetails.message.replace(/^\n+/, "")
+                    : t("common.no_error")) +
                   "\n```",
               );
               toast.success(t("common.copied_success"));
