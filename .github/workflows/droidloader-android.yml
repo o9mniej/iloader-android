@@ -67,6 +67,18 @@ jobs:
         working-directory: droidloader
         run: bun run build
 
+      - name: Generate temporary app icon
+        shell: bash
+        run: |
+          mkdir -p droidloader/src-tauri/icons
+          python3 - <<'PY'
+          import base64
+          from pathlib import Path
+          # Minimal valid 1x1 PNG; replace with branded artwork later.
+          png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII="
+          Path("droidloader/src-tauri/icons/icon.png").write_bytes(base64.b64decode(png))
+          PY
+
       - name: Initialize Android project
         working-directory: droidloader
         run: bunx tauri android init --ci
