@@ -26,6 +26,7 @@ export const AppleID = ({
   const [forceUpdateIds, setForceUpdateIds] = useState<number>(0);
   const [emailInput, setEmailInput] = useState<string>("");
   const [passwordInput, setPasswordInput] = useState<string>("");
+  const [loginStage, setLoginStage] = useState<string | null>(null);
   const [saveCredentials, setSaveCredentials] = useState<boolean>(false);
   const [tfaOpen, setTfaOpen] = useState<boolean>(false);
   const [tfaCode, setTfaCode] = useState<string>("");
@@ -57,6 +58,20 @@ export const AppleID = ({
   useEffect(() => {
     setSelectedSerials(certs?.map((c) => c.serialNumber) ?? []);
   }, [certs]);
+
+  useEffect(() => {
+    let active = true;
+    let unlistenStage: (() => void) | undefined;
+    listen<string>("login-stage", (event) => {
+      if (active) setLoginStage(event.payload);
+    }).then((fn) => {
+      unlistenStage = fn;
+    });
+    return () => {
+      active = false;
+      unlistenStage?.();
+    };
+  }, []);
 
   const listenerAdded = useRef<boolean>(false);
   const unlisten = useRef<() => void>(() => {});
@@ -207,14 +222,21 @@ export const AppleID = ({
                 //   toast.warning(t("apple_id.valid_email"));
                 //   return;
                 // }
+                setLoginStage("Starting sign-in…");
                 let promise = async () => {
-                  await invoke("login_new", {
+                  try {
+                    await invoke("login_new", {
                     email: emailInput,
                     password: passwordInput,
                     saveCredentials: saveCredentials,
                     anisetteServer,
-                  });
-                  setForceUpdateIds((v) => v + 1);
+                    });
+                    setForceUpdateIds((v) => v + 1);
+                    setLoginStage(null);
+                  } catch (error) {
+                    setLoginStage(null);
+                    throw error;
+                  }
                 };
                 toast.promise(promise, {
                   loading: t("apple_id.logging_in"),
@@ -253,6 +275,7 @@ export const AppleID = ({
                 </div>
               )}
               <button type="submit">{t("apple_id.login")}</button>
+              {loginStage && <p className="settings-hint" role="status">Sign-in stage: {loginStage}</p>}
               {addAccountOpen && storedIds.length > 0 && (
                 <button
                   onClick={() => {
