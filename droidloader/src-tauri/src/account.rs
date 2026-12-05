@@ -82,52 +82,54 @@ pub async fn login_new(
         return Err("Apple ID and password are required.".into());
     }
 
+    // Follow upstream iLoader's authentication sequence. Android substitutes
+    // app-private filesystem storage for desktop keyring storage only.
+    window.emit("login-stage", "Preparing Anisette")?;
+    let anisette_url = if !anisette_server.starts_with("http") {
+        format!("https://{}", anisette_server)
+    } else {
+        anisette_server
+    };
+
     let tfa_window = window.clone();
-    let tfa_callback = move |_params: TwoFactorCallbackParams| {
+    let tfa_callback = move |params: TwoFactorCallbackParams| {
         let window = tfa_window.clone();
         async move {
-            // Register first: the frontend can respond as soon as the modal opens.
+            // Register before emitting so a fast frontend response is not lost.
             let (tx, rx) = std::sync::mpsc::channel::<String>();
             let listener = window.listen("2fa-recieved", move |event| {
-                let raw = event.payload().to_string();
-                let code = raw.trim_matches('"').to_string();
+                let code = event.payload().trim_matches('"').to_string();
                 let _ = tx.send(code);
             });
-            window.emit("2fa-required", ())
+            window.emit("2fa-required", params)
                 .map_err(|error| std::io::Error::other(format!("Failed to emit 2FA request: {error}")))?;
-            let result = rx.recv_timeout(Duration::from_secs(180));
+            let result = rx.recv_timeout(Duration::from_secs(120));
             window.unlisten(listener);
             let code = result.context("Timed out waiting for Apple two-factor code")?;
             Ok(TwoFactorCallbackResponse::SubmitCode(code))
         }.boxed()
     };
 
-    let anisette_url = if anisette_server.starts_with("http://") || anisette_server.starts_with("https://") {
-        anisette_server
-    } else {
-        format!("https://{anisette_server}")
-    };
-
     let storage = sideloading_storage(&app)?;
-    let login_future = AppleAccount::builder(&email)
+    window.emit("login-stage", "Authenticating with Apple")?;
+    let mut account = AppleAccount::builder(&email)
         .anisette_provider(
-            RemoteV3AnisetteProvider::default_provider()
-                .map_err(|e| format!("Failed to initialize Anisette provider: {e}"))?
+            RemoteV3AnisetteProvider::default_provider()?
                 .set_serial_number("0".to_string())
                 .set_storage(storage)
                 .set_client_info_override(Some(AnisetteClientInfo {
-                    client_info: "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>".to_string(),
+                    client_info:
+                        "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+                            .to_string(),
                     user_agent: "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0".to_string(),
                 }))
                 .set_url(&anisette_url),
         )
-        .login(&password, Box::new(tfa_callback));
-
-    let mut account = tokio::time::timeout(Duration::from_secs(90), login_future)
+        .login(&password, Box::new(tfa_callback))
         .await
-        .map_err(|_| "Apple login timed out after 90 seconds while waiting for Anisette or Apple authentication. Check the Anisette server connection and try again.".to_string())?
         .map_err(|e| format!("Apple authentication failed: {e}"))?;
 
+    window.emit("login-stage", "Creating developer session")?;
     let dev_session = DeveloperSession::from_account(&mut account)
         .await
         .map_err(|e| format!("Apple login succeeded, but developer session creation failed: {e}"))?;
