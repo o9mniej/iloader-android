@@ -115,6 +115,10 @@ export const AppleID = ({
   return (
     <>
       <h2 style={{ marginTop: 0 }}>{t("apple_id.title")}</h2>
+      <div style={{ fontSize: "0.75rem", opacity: 0.7, marginBottom: "0.5rem" }}>DroidLoader login diagnostics · build b39c750</div>
+      <div aria-live="polite" role="status" style={{ minHeight: "1.5em", marginBottom: "0.5rem", fontWeight: 600 }}>
+        {loginStage ? `Sign-in stage: ${loginStage}` : "Login diagnostics ready"}
+      </div>
       <div className="credentials-container">
         {loggedInAs && (
           <div className="logged-in-as card green">
@@ -275,7 +279,6 @@ export const AppleID = ({
                 </div>
               )}
               <button type="submit">{t("apple_id.login")}</button>
-              {loginStage && <p className="settings-hint" role="status">Sign-in stage: {loginStage}</p>}
               {addAccountOpen && storedIds.length > 0 && (
                 <button
                   onClick={() => {
