@@ -84,7 +84,7 @@ pub async fn login_new(
 
     // Follow upstream iLoader's authentication sequence. Android substitutes
     // app-private filesystem storage for desktop keyring storage only.
-    window.emit("login-stage", "Preparing Anisette")?;
+    window.emit("login-stage", "Preparing Anisette").map_err(|e| e.to_string())?;
     let anisette_url = if !anisette_server.starts_with("http") {
         format!("https://{}", anisette_server)
     } else {
@@ -111,10 +111,10 @@ pub async fn login_new(
     };
 
     let storage = sideloading_storage(&app)?;
-    window.emit("login-stage", "Authenticating with Apple")?;
+    window.emit("login-stage", "Authenticating with Apple").map_err(|e| e.to_string())?;
     let mut account = AppleAccount::builder(&email)
         .anisette_provider(
-            RemoteV3AnisetteProvider::default_provider()?
+            RemoteV3AnisetteProvider::default_provider().map_err(|e| e.to_string())?
                 .set_serial_number("0".to_string())
                 .set_storage(storage)
                 .set_client_info_override(Some(AnisetteClientInfo {
@@ -129,7 +129,7 @@ pub async fn login_new(
         .await
         .map_err(|e| format!("Apple authentication failed: {e}"))?;
 
-    window.emit("login-stage", "Creating developer session")?;
+    window.emit("login-stage", "Creating developer session").map_err(|e| e.to_string())?;
     let dev_session = DeveloperSession::from_account(&mut account)
         .await
         .map_err(|e| format!("Apple login succeeded, but developer session creation failed: {e}"))?;
