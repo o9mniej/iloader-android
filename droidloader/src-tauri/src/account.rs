@@ -93,10 +93,8 @@ pub async fn login_new(
                 let code = raw.trim_matches('"').to_string();
                 let _ = tx.send(code);
             });
-            if let Err(error) = window.emit("2fa-required", ()) {
-                window.unlisten(listener);
-                return Err(error).context("Failed to emit 2FA request");
-            }
+            window.emit("2fa-required", ())
+                .map_err(|error| std::io::Error::other(format!("Failed to emit 2FA request: {error}")))?;
             let result = rx.recv_timeout(Duration::from_secs(180));
             window.unlisten(listener);
             let code = result.context("Timed out waiting for Apple two-factor code")?;
